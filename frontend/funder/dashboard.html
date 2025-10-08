@@ -1,0 +1,158 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Funder Dashboard - IdeaPlatform</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="container">
+  <nav>
+    <h1>💰 Funder Dashboard</h1>
+    <div>
+      <a href="dashboard.html">Browse Ideas</a>
+      <a href="my-fundings.html">My Fundings</a>
+      <a href="complaints.html">Complaints</a>
+      <a href="../login.html" id="logout">Logout</a>
+    </div>
+  </nav>
+
+  <div class="stats">
+    <div class="stat-card">
+      <h4>Total Ideas</h4>
+      <div class="number" id="totalIdeas">0</div>
+    </div>
+    <div class="stat-card">
+      <h4>Funded Ideas</h4>
+      <div class="number" id="fundedIdeas">0</div>
+    </div>
+    <div class="stat-card">
+      <h4>My Contributions</h4>
+      <div class="number" id="myContributions">$0</div>
+    </div>
+  </div>
+
+  <h2 style="color: #254E58;">Approved Ideas Seeking Funding</h2>
+  <div id="ideas" class="grid"></div>
+
+  <div id="fundModal" class="modal">
+    <div class="modal-content">
+      <h2 style="color: #D546FF;">Fund This Idea</h2>
+      <div id="fundIdeaInfo" style="color: #254E58; font-weight: 600;"></div>
+      <form id="fundForm">
+        <input type="number" id="fundAmount" placeholder="Amount ($)" min="1" step="0.01" required>
+        <textarea id="fundMessage" placeholder="Optional message to the creator"></textarea>
+        <button type="submit" class="success">💰 Fund Idea</button>
+        <button type="button" onclick="hideModal('fundModal')" class="secondary">Cancel</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script src="../js/app.js"></script>
+<script>
+let currentFundIdeaId = null;
+
+async function loadStats() {
+  const ideas = await fetchAPI('/ideas/status/approved');
+  const myFundings = await fetchWithAuth('/funding/my-fundings');
+  
+  document.getElementById('totalIdeas').textContent = ideas.length;
+  document.getElementById('fundedIdeas').textContent = myFundings.length;
+  
+  const total = myFundings.reduce((sum, f) => sum + parseFloat(f.amount), 0);
+  document.getElementById('myContributions').textContent = formatCurrency(total);
+}
+
+async function loadIdeas() {
+  const ideas = await fetchAPI('/ideas/status/approved');
+  const wrap = document.getElementById('ideas');
+  wrap.innerHTML = '';
+  
+  ideas.forEach(idea => {
+    const progress = idea.funding_goal > 0 ? 
+      (idea.current_funding / idea.funding_goal * 100).toFixed(1) : 0;
+    
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <h3>${idea.title}</h3>
+      <p style="color: #6b7280;">${idea.description.substring(0, 150)}${idea.description.length > 150 ? '...' : ''}</p>
+      <p class="small" style="color: #254E58; font-weight: 600;">By: ${idea.ownerName || 'Unknown'}</p>
+      ${idea.category ? `<span class="badge approved">${idea.category}</span>` : ''}
+      <div class="funding-info">
+        <div style="color: #254E58;">
+          <strong>Raised:</strong> ${formatCurrency(idea.current_funding || 0)}<br>
+          <strong>Goal:</strong> ${formatCurrency(idea.funding_goal || 0)}
+        </div>
+        <span style="font-size: 1.5rem; color: #D546FF; font-weight: 700;">👍 ${idea.votes || 0}</span>
+      </div>
+      ${idea.funding_goal > 0 ? `
+        <div class="progress-bar">
+          <div class="progress-fill" style="width: ${Math.min(progress, 100)}%"></div>
+        </div>
+        <p class="small" style="color: #254E58; font-weight: 600;">${progress}% funded</p>
+      ` : ''}
+      <button class="success" onclick="openFundModal(${idea.id}, '${idea.title.replace(/'/g, "\\'")}')">💰 Fund This Idea</button>
+      <button onclick="voteIdea(${idea.id})">👍 Vote</button>
+    `;
+    wrap.appendChild(card);
+  });
+}
+
+async function voteIdea(ideaId) {
+  const res = await fetch(`${API_URL}/ideas/vote`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ ideaId })
+  });
+  
+  const data = await res.json();
+  showAlert(data.message);
+  loadIdeas();
+  loadStats();
+}
+
+function openFundModal(ideaId, title) {
+  currentFundIdeaId = ideaId;
+  document.getElementById('fundIdeaInfo').innerHTML = `<p>Funding: ${title}</p>`;
+  showModal('fundModal');
+}
+
+document.getElementById('fundForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  
+  const body = {
+    ideaId: currentFundIdeaId,
+    amount: parseFloat(document.getElementById('fundAmount').value),
+    message: document.getElementById('fundMessage').value
+  };
+  
+  const res = await fetch(`${API_URL}/funding/fund`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(body)
+  });
+  
+  const data = await res.json();
+  if (res.ok) {
+    showAlert('Funding successful! Thank you for supporting this idea!');
+    hideModal('fundModal');
+    e.target.reset();
+    loadIdeas();
+    loadStats();
+  } else {
+    showAlert(data.message || 'Funding failed', 'error');
+  }
+});
+
+document.getElementById('logout').addEventListener('click', () => {
+  localStorage.removeItem('token');
+});
+
+loadStats();
+loadIdeas();
+</script>
+</body>
+</html>

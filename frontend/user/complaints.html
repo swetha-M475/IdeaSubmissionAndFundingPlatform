@@ -1,0 +1,108 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Complaints - IdeaPlatform</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="container">
+  <nav>
+    <h1>💡 IdeaPlatform</h1>
+    <div>
+      <a href="dashboard.html">Dashboard</a>
+      <a href="my-ideas.html">My Ideas</a>
+      <a href="collaborations.html">Collaborations</a>
+      <a href="complaints.html">Complaints</a>
+      <a href="../login.html" id="logout">Logout</a>
+    </div>
+  </nav>
+
+  <div style="background: white; padding: 36px; border-radius: 24px; margin-bottom: 36px; box-shadow: 0 10px 40px rgba(37, 78, 88, 0.08);">
+    <h2 style="color: #254E58; margin-bottom: 16px;">Submit Complaint to Admin</h2>
+    <p style="color: #6b7280; margin-bottom: 24px;">Report issues with approved ideas</p>
+    <form id="complaintForm">
+      <select id="ideaSelect" required style="color: #254E58; font-weight: 600;">
+        <option value="">Select Idea</option>
+      </select>
+      <textarea id="complaintText" placeholder="Describe your complaint in detail..." required></textarea>
+      <button type="submit" style="width: 100%;">Submit Complaint</button>
+    </form>
+  </div>
+
+  <h2 style="color: #254E58;">My Complaints</h2>
+  <div id="complaints"></div>
+</div>
+
+<script src="../js/app.js"></script>
+<script>
+async function loadIdeasForComplaint() {
+  const ideas = await fetchAPI('/ideas/status/approved');
+  const select = document.getElementById('ideaSelect');
+  
+  ideas.forEach(idea => {
+    const option = document.createElement('option');
+    option.value = idea.id;
+    option.textContent = idea.title;
+    select.appendChild(option);
+  });
+}
+
+async function loadMyComplaints() {
+  const complaints = await fetchWithAuth('/proof/my-complaints');
+  const wrap = document.getElementById('complaints');
+  
+  if (complaints.length === 0) {
+    wrap.innerHTML = '<p style="color: #254E58;">No complaints submitted yet.</p>';
+    return;
+  }
+  
+  wrap.innerHTML = complaints.map(c => `
+    <div class="card">
+      <h3>${c.ideaTitle}</h3>
+      <p style="color: #254E58;"><strong>Complaint:</strong></p>
+      <p style="color: #6b7280;">${c.complaint_text}</p>
+      <p style="color: #254E58; margin-top: 12px;"><strong>Status:</strong> <span class="badge ${c.status}">${c.status.toUpperCase()}</span></p>
+      ${c.admin_response ? `<p style="background: #d1fae5; padding: 15px; border-radius: 10px; margin-top: 12px; color: #065f46;">
+        <strong>Admin Response:</strong> ${c.admin_response}
+      </p>` : ''}
+      <p class="small" style="color: #6b7280;">Submitted: ${formatDate(c.created_at)}</p>
+      ${c.resolved_at ? `<p class="small" style="color: #6b7280;">Resolved: ${formatDate(c.resolved_at)}</p>` : ''}
+    </div>
+  `).join('');
+}
+
+document.getElementById('complaintForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  
+  const body = {
+    ideaId: parseInt(document.getElementById('ideaSelect').value),
+    complaintText: document.getElementById('complaintText').value
+  };
+  
+  const res = await fetch(`${API_URL}/proof/complaint`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(body)
+  });
+  
+  const data = await res.json();
+  if (res.ok) {
+    showAlert('Complaint submitted successfully!');
+    e.target.reset();
+    loadMyComplaints();
+  } else {
+    showAlert(data.message || 'Failed to submit complaint', 'error');
+  }
+});
+
+document.getElementById('logout').addEventListener('click', () => {
+  localStorage.removeItem('token');
+});
+
+loadIdeasForComplaint();
+loadMyComplaints();
+</script>
+</body>
+</html>

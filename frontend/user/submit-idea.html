@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Submit Idea</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="container">
+  <a href="dashboard.html">Back</a>
+  <h2>Submit Idea</h2>
+  <form id="ideaForm">
+    <input id="title" placeholder="Title" required>
+    <textarea id="description" placeholder="Description" required></textarea>
+    <input id="category" placeholder="Category (optional)">
+    <button>Submit</button>
+  </form>
+</div>
+
+<script src="../js/app.js"></script>
+<script>
+document.getElementById('ideaForm').addEventListener('submit', async e=>{
+  e.preventDefault();
+  const token = localStorage.getItem('token');
+  const res = await fetch('http://localhost:5000/api/ideas', {
+    method:'POST',
+    headers: { 'Content-Type':'application/json', 'Authorization': 'Bearer ' + token },
+    body: JSON.stringify({ title: title.value, description: description.value, category: category.value })
+  });
+  const data = await res.json();
+  alert(data.message || 'Submitted');
+  if (data.message) location.href = 'dashboard.html';
+});
+</script>
+</body>
+</html>

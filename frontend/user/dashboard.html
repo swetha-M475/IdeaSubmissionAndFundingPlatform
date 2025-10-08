@@ -1,0 +1,256 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>User Dashboard - IdeaPlatform</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="container">
+  <nav>
+    <h1>💡 IdeaPlatform</h1>
+    <div>
+      <a href="dashboard.html">Dashboard</a>
+      <a href="my-ideas.html">My Ideas</a>
+      <a href="collaborations.html">Collaborations</a>
+      <a href="complaints.html">Complaints</a>
+      <a href="../login.html" id="logout">Logout</a>
+    </div>
+  </nav>
+
+  <div style="background: white; padding: 36px; border-radius: 24px; margin-bottom: 36px; box-shadow: 0 10px 40px rgba(37, 78, 88, 0.08);">
+    <h2 style="color: #254E58; margin-bottom: 16px;">Submit New Idea</h2>
+    <p style="color: #6b7280; margin-bottom: 24px;">Share your innovative idea with the community and get funding support</p>
+    <form id="ideaForm">
+      <input id="title" placeholder="Idea Title" required>
+      <textarea id="description" placeholder="Describe your idea in detail..." required></textarea>
+      <input id="category" placeholder="Category (e.g., Technology, Healthcare)">
+      <input id="fundingGoal" type="number" placeholder="Funding Goal ($)" min="0" step="0.01">
+      <button type="submit" style="width: 100%;">Submit Idea for Review</button>
+    </form>
+  </div>
+
+  <h2 style="color: #254E58;">Approved Ideas</h2>
+  <div id="ideas" class="grid"></div>
+
+  <div id="detailModal" class="modal">
+    <div class="modal-content">
+      <h2 id="modalTitle" style="color: #D546FF;"></h2>
+      <p id="modalDescription" style="color: #6b7280;"></p>
+      <div id="modalInfo" style="color: #6b7280;"></div>
+      
+      <div id="collaboratorsSection" style="margin: 24px 0;">
+        <h3 style="color: #254E58;">Collaborators</h3>
+        <div id="collaborators"></div>
+      </div>
+      
+      <div style="margin: 24px 0;">
+        <h3 style="color: #254E58;">Comments</h3>
+        <div id="comments"></div>
+        <form id="commentForm" style="margin-top: 18px;">
+          <textarea id="commentText" placeholder="Share your thoughts..." required></textarea>
+          <button type="submit">Post Comment</button>
+        </form>
+      </div>
+      
+      <button onclick="hideModal('detailModal')" class="secondary">Close</button>
+    </div>
+  </div>
+
+  <div id="collabModal" class="modal">
+    <div class="modal-content">
+      <h2 style="color: #D546FF;">Request Collaboration</h2>
+      <p id="collabIdeaTitle" style="color: #254E58; font-weight: 600;"></p>
+      <form id="collabForm">
+        <textarea id="collabMessage" placeholder="Explain why you want to collaborate and what you can contribute..." required></textarea>
+        <button type="submit" class="success">Send Request</button>
+        <button type="button" onclick="hideModal('collabModal')" class="secondary">Cancel</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script src="../js/app.js"></script>
+<script>
+let currentIdeaId = null;
+
+document.getElementById('ideaForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = {
+    title: document.getElementById('title').value,
+    description: document.getElementById('description').value,
+    category: document.getElementById('category').value,
+    fundingGoal: parseFloat(document.getElementById('fundingGoal').value) || 0
+  };
+  
+  const res = await fetch(`${API_URL}/ideas/submit`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(body)
+  });
+  
+  const data = await res.json();
+  if (res.ok) {
+    showAlert('Idea submitted successfully!');
+    e.target.reset();
+  } else {
+    showAlert(data.message || 'Failed to submit idea', 'error');
+  }
+});
+
+async function loadIdeas() {
+  const ideas = await fetchAPI('/ideas/status/approved');
+  const wrap = document.getElementById('ideas');
+  wrap.innerHTML = '';
+  
+  ideas.forEach(idea => {
+    const progress = idea.funding_goal > 0 ? 
+      (idea.current_funding / idea.funding_goal * 100).toFixed(1) : 0;
+    
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <h3>${idea.title}</h3>
+      <p style="color: #6b7280;">${idea.description.substring(0, 150)}${idea.description.length > 150 ? '...' : ''}</p>
+      <p class="small" style="color: #254E58; font-weight: 600;">By: ${idea.ownerName || 'Unknown'}</p>
+      ${idea.category ? `<span class="badge approved">${idea.category}</span>` : ''}
+      ${idea.completion_status ? `<span class="badge ${idea.completion_status === 'verified' ? 'approved' : 'pending'}">${idea.completion_status}</span>` : ''}
+      <div class="funding-info">
+        <div style="color: #254E58;">
+          <strong>💰 ${formatCurrency(idea.current_funding || 0)}</strong><br>
+          <span style="color: #6b7280; font-size: 0.875rem;">of ${formatCurrency(idea.funding_goal || 0)}</span>
+        </div>
+        <span style="font-size: 1.5rem; color: #D546FF; font-weight: 700;">👍 ${idea.votes || 0}</span>
+      </div>
+      ${idea.funding_goal > 0 ? `
+        <div class="progress-bar">
+          <div class="progress-fill" style="width: ${Math.min(progress, 100)}%"></div>
+        </div>
+        <p class="small" style="color: #254E58; font-weight: 600;">${progress}% funded</p>
+      ` : ''}
+      <button onclick="voteIdea(${idea.id})">👍 Vote</button>
+      <button class="secondary" onclick="viewDetails(${idea.id})">View Details</button>
+      <button class="warning" onclick="openCollabModal(${idea.id}, '${idea.title.replace(/'/g, "\\'")}')">🤝 Collaborate</button>
+    `;
+    wrap.appendChild(card);
+  });
+}
+
+async function voteIdea(ideaId) {
+  const res = await fetch(`${API_URL}/ideas/vote`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ ideaId })
+  });
+  
+  const data = await res.json();
+  showAlert(data.message);
+  loadIdeas();
+}
+
+async function viewDetails(ideaId) {
+  currentIdeaId = ideaId;
+  const ideas = await fetchAPI('/ideas/status/approved');
+  const idea = ideas.find(i => i.id === ideaId);
+  
+  document.getElementById('modalTitle').textContent = idea.title;
+  document.getElementById('modalDescription').textContent = idea.description;
+  document.getElementById('modalInfo').innerHTML = `
+    <p><strong style="color: #254E58;">Category:</strong> ${idea.category || 'N/A'}</p>
+    <p><strong style="color: #254E58;">Owner:</strong> ${idea.ownerName}</p>
+    <p><strong style="color: #254E58;">Status:</strong> ${idea.completion_status || 'in_progress'}</p>
+    <p><strong style="color: #254E58;">Posted:</strong> ${formatDate(idea.created_at)}</p>
+  `;
+  
+  await loadCollaborators(ideaId);
+  await loadComments(ideaId);
+  showModal('detailModal');
+}
+
+async function loadCollaborators(ideaId) {
+  const collaborators = await fetchAPI(`/proof/collaborators/${ideaId}`);
+  const wrap = document.getElementById('collaborators');
+  
+  if (collaborators.length === 0) {
+    wrap.innerHTML = '<p class="small" style="color: #6b7280;">No collaborators yet</p>';
+    return;
+  }
+  
+  wrap.innerHTML = collaborators.map(c => `
+    <div class="comment">
+      <div class="author">${c.name} - ${c.role || 'Collaborator'}</div>
+      <div class="time">Joined: ${formatDate(c.added_at)}</div>
+    </div>
+  `).join('');
+}
+
+async function loadComments(ideaId) {
+  const comments = await fetchAPI(`/funding/comments/${ideaId}`);
+  const wrap = document.getElementById('comments');
+  
+  if (comments.length === 0) {
+    wrap.innerHTML = '<p class="small" style="color: #6b7280;">No comments yet</p>';
+    return;
+  }
+  
+  wrap.innerHTML = comments.map(c => `
+    <div class="comment">
+      <div class="author">${c.userName}</div>
+      <div class="text">${c.comment}</div>
+      <div class="time">${formatDate(c.created_at)}</div>
+    </div>
+  `).join('');
+}
+
+document.getElementById('commentForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const comment = document.getElementById('commentText').value;
+  
+  const res = await fetch(`${API_URL}/funding/comment`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ ideaId: currentIdeaId, comment })
+  });
+  
+  if (res.ok) {
+    document.getElementById('commentText').value = '';
+    await loadComments(currentIdeaId);
+    showAlert('Comment added!');
+  }
+});
+
+function openCollabModal(ideaId, title) {
+  currentIdeaId = ideaId;
+  document.getElementById('collabIdeaTitle').textContent = `Idea: ${title}`;
+  showModal('collabModal');
+}
+
+document.getElementById('collabForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const message = document.getElementById('collabMessage').value;
+  
+  const res = await fetch(`${API_URL}/proof/collaborate`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ ideaId: currentIdeaId, message })
+  });
+  
+  const data = await res.json();
+  if (res.ok) {
+    showAlert('Collaboration request sent!');
+    hideModal('collabModal');
+    document.getElementById('collabForm').reset();
+  } else {
+    showAlert(data.message || 'Failed to send request', 'error');
+  }
+});
+
+document.getElementById('logout').addEventListener('click', () => {
+  localStorage.removeItem('token');
+});
+
+loadIdeas();
+</script>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Ideas - IdeaPlatform</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="container">
+  <nav>
+    <h1>💡 IdeaPlatform</h1>
+    <div>
+      <a href="dashboard.html">Dashboard</a>
+      <a href="my-ideas.html">My Ideas</a>
+      <a href="collaborations.html">Collaborations</a>
+      <a href="complaints.html">Complaints</a>
+      <a href="../login.html" id="logout">Logout</a>
+    </div>
+  </nav>
+
+  <h2 style="color: #254E58;">My Submitted Ideas</h2>
+  <div id="myIdeas" class="grid"></div>
+
+  <div id="proofModal" class="modal">
+    <div class="modal-content">
+      <h2 style="color: #D546FF;">Submit Proof of Work</h2>
+      <p id="proofIdeaTitle" style="color: #254E58; font-weight: 600; margin-bottom: 20px;"></p>
+      <form id="proofForm">
+        <textarea id="proofText" placeholder="Describe what you've accomplished..." required></textarea>
+        <input id="proofFile" placeholder="Proof file URL or link (optional)">
+        <button type="submit" class="success">Submit Proof</button>
+        <button type="button" onclick="hideModal('proofModal')" class="secondary">Cancel</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script src="../js/app.js"></script>
+<script>
+let currentProofIdeaId = null;
+
+async function loadMyIdeas() {
+  const allIdeas = await fetchAPI('/ideas');
+  const me = await fetchWithAuth('/auth/me');
+  const myIdeas = allIdeas.filter(i => i.user_id === me.user.id);
+  
+  const wrap = document.getElementById('myIdeas');
+  wrap.innerHTML = '';
+  
+  if (myIdeas.length === 0) {
+    wrap.innerHTML = '<p style="color: #254E58; text-align: center; font-size: 1.125rem;">You haven\'t submitted any ideas yet.</p>';
+    return;
+  }
+  
+  for (const idea of myIdeas) {
+    const progress = idea.funding_goal > 0 ? 
+      (idea.current_funding / idea.funding_goal * 100).toFixed(1) : 0;
+    
+    const proofs = await fetchAPI(`/proof/idea/${idea.id}`);
+    const hasPendingProof = proofs.some(p => p.status === 'pending');
+    
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <h3>${idea.title}</h3>
+      <p style="color: #6b7280;">${idea.description}</p>
+      <span class="badge ${idea.status}">${idea.status.toUpperCase()}</span>
+      ${idea.category ? `<span class="badge approved">${idea.category}</span>` : ''}
+      ${idea.completion_status ? `<span class="badge ${idea.completion_status === 'verified' ? 'approved' : 'pending'}">${idea.completion_status.replace('_', ' ').toUpperCase()}</span>` : ''}
+      <div class="funding-info">
+        <div style="color: #254E58;">
+          <strong>💰 ${formatCurrency(idea.current_funding || 0)}</strong><br>
+          <span style="color: #6b7280; font-size: 0.875rem;">of ${formatCurrency(idea.funding_goal || 0)}</span>
+        </div>
+        <span style="font-size: 1.5rem; color: #D546FF; font-weight: 700;">👍 ${idea.votes || 0}</span>
+      </div>
+      ${idea.funding_goal > 0 ? `
+        <div class="progress-bar">
+          <div class="progress-fill" style="width: ${Math.min(progress, 100)}%"></div>
+        </div>
+        <p class="small" style="color: #254E58; font-weight: 600;">${progress}% funded</p>
+      ` : ''}
+      <p class="small" style="color: #6b7280;">Submitted: ${formatDate(idea.created_at)}</p>
+      ${idea.status === 'approved' && idea.completion_status !== 'verified' ? `
+        <button class="warning" onclick="openProofModal(${idea.id}, '${idea.title.replace(/'/g, "\\'")}')">
+          ${hasPendingProof ? '⏳ Proof Pending' : '📋 Submit Proof of Work'}
+        </button>
+      ` : ''}
+      ${proofs.length > 0 ? `
+        <button class="secondary" onclick="viewProofs(${idea.id})">View Proofs (${proofs.length})</button>
+      ` : ''}
+    `;
+    wrap.appendChild(card);
+  }
+}
+
+function openProofModal(ideaId, title) {
+  currentProofIdeaId = ideaId;
+  document.getElementById('proofIdeaTitle').textContent = `Idea: ${title}`;
+  showModal('proofModal');
+}
+
+async function viewProofs(ideaId) {
+  const proofs = await fetchAPI(`/proof/idea/${ideaId}`);
+  
+  let html = '<div class="modal show"><div class="modal-content"><h2 style="color: #D546FF;">Proof Submissions</h2>';
+  proofs.forEach(p => {
+    html += `
+      <div class="card">
+        <p style="color: #254E58;"><strong>Submitted by:</strong> ${p.userName}</p>
+        <p style="color: #6b7280;">${p.proof_text}</p>
+        ${p.proof_file ? `<p><strong style="color: #254E58;">File:</strong> <a href="${p.proof_file}" target="_blank">View File</a></p>` : ''}
+        <span class="badge ${p.status}">${p.status.toUpperCase()}</span>
+        ${p.admin_comment ? `<p style="background: #f9fafb; padding: 10px; border-radius: 5px; margin-top: 10px; color: #254E58;"><strong>Admin Comment:</strong> ${p.admin_comment}</p>` : ''}
+        <p class="small" style="color: #6b7280;">Submitted: ${formatDate(p.created_at)}</p>
+      </div>
+    `;
+  });
+  html += '<button onclick="this.parentElement.parentElement.remove()">Close</button></div></div>';
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+
+document.getElementById('proofForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  
+  const body = {
+    ideaId: currentProofIdeaId,
+    proofText: document.getElementById('proofText').value,
+    proofFile: document.getElementById('proofFile').value
+  };
+  
+  const res = await fetch(`${API_URL}/proof/submit`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(body)
+  });
+  
+  const data = await res.json();
+  if (res.ok) {
+    showAlert('Proof of work submitted successfully!');
+    hideModal('proofModal');
+    document.getElementById('proofForm').reset();
+    loadMyIdeas();
+  } else {
+    showAlert(data.message || 'Failed to submit proof', 'error');
+  }
+});
+
+document.getElementById('logout').addEventListener('click', () => {
+  localStorage.removeItem('token');
+});
+
+loadMyIdeas();
+</script>
+</body>
+</html>

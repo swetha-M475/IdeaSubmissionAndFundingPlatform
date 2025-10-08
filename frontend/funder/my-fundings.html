@@ -1,0 +1,73 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Fundings - IdeaPlatform</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="container">
+  <nav>
+    <h1>💰 Funder Dashboard</h1>
+    <div>
+      <a href="dashboard.html">Browse Ideas</a>
+      <a href="my-fundings.html">My Fundings</a>
+      <a href="complaints.html">Complaints</a>
+      <a href="../login.html" id="logout">Logout</a>
+    </div>
+  </nav>
+
+  <h2 style="color: #254E58;">My Funding History</h2>
+  <div id="fundings"></div>
+</div>
+
+<script src="../js/app.js"></script>
+<script>
+async function loadMyFundings() {
+  const fundings = await fetchWithAuth('/funding/my-fundings');
+  const wrap = document.getElementById('fundings');
+  
+  if (fundings.length === 0) {
+    wrap.innerHTML = '<p style="color: #254E58; text-align: center; font-size: 1.125rem;">You haven\'t funded any ideas yet.</p>';
+    return;
+  }
+  
+  const total = fundings.reduce((sum, f) => sum + parseFloat(f.amount), 0);
+  
+  wrap.innerHTML = `
+    <div class="card">
+      <h3>Total Contributions: ${formatCurrency(total)}</h3>
+      <p style="color: #6b7280;">You've funded ${fundings.length} idea${fundings.length !== 1 ? 's' : ''}</p>
+    </div>
+  `;
+  
+  fundings.forEach(f => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <h3>${f.ideaTitle}</h3>
+      <div class="funding-info">
+        <div>
+          <span style="color: #254E58; font-weight: 700;">Amount:</span> 
+          <span style="color: #D546FF; font-size: 1.25rem; font-weight: 700;">${formatCurrency(f.amount)}</span>
+        </div>
+        <div>
+          <span style="color: #254E58; font-weight: 700;">Date:</span> 
+          <span style="color: #6b7280;">${formatDate(f.created_at)}</span>
+        </div>
+      </div>
+      ${f.message ? `<p style="background: #fef6f9; padding: 12px; border-radius: 10px; margin-top: 12px; color: #254E58; border-left: 4px solid #D546FF;"><em>"${f.message}"</em></p>` : ''}
+    `;
+    wrap.appendChild(card);
+  });
+}
+
+document.getElementById('logout').addEventListener('click', () => {
+  localStorage.removeItem('token');
+});
+
+loadMyFundings();
+</script>
+</body>
+</html>

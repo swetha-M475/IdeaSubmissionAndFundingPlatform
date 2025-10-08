@@ -1,0 +1,113 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Collaborations - IdeaPlatform</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="container">
+  <nav>
+    <h1>💡 IdeaPlatform</h1>
+    <div>
+      <a href="dashboard.html">Dashboard</a>
+      <a href="my-ideas.html">My Ideas</a>
+      <a href="collaborations.html">Collaborations</a>
+      <a href="complaints.html">Complaints</a>
+      <a href="../login.html" id="logout">Logout</a>
+    </div>
+  </nav>
+
+  <h2 style="color: #254E58;">My Collaboration Requests</h2>
+  <div id="requests"></div>
+
+  <h2 style="color: #254E58; margin-top: 40px;">Incoming Requests (For My Ideas)</h2>
+  <div id="incomingRequests"></div>
+</div>
+
+<script src="../js/app.js"></script>
+<script>
+async function loadMyRequests() {
+  const requests = await fetchWithAuth('/proof/my-collaboration-requests');
+  const wrap = document.getElementById('requests');
+  
+  if (requests.length === 0) {
+    wrap.innerHTML = '<p style="color: #254E58;">No collaboration requests sent yet.</p>';
+    return;
+  }
+  
+  wrap.innerHTML = requests.map(r => `
+    <div class="card">
+      <h3>${r.ideaTitle}</h3>
+      <p style="color: #254E58;"><strong>Owner:</strong> ${r.ownerName}</p>
+      <p style="color: #6b7280;"><strong>Your Message:</strong> ${r.message || 'No message'}</p>
+      <p style="color: #254E58;"><strong>Status:</strong> <span class="badge ${r.status}">${r.status.toUpperCase()}</span></p>
+      ${r.response_message ? `<p style="background: #d1fae5; padding: 12px; border-radius: 8px; margin-top: 10px; color: #065f46;"><strong>Response:</strong> ${r.response_message}</p>` : ''}
+      <p class="small" style="color: #6b7280;">Sent: ${formatDate(r.created_at)}</p>
+    </div>
+  `).join('');
+}
+
+async function loadIncomingRequests() {
+  const me = await fetchWithAuth('/auth/me');
+  const allIdeas = await fetchAPI('/ideas');
+  const myIdeas = allIdeas.filter(i => i.user_id === me.user.id);
+  
+  const wrap = document.getElementById('incomingRequests');
+  
+  if (myIdeas.length === 0) {
+    wrap.innerHTML = '<p style="color: #254E58;">You have no ideas yet.</p>';
+    return;
+  }
+  
+  let hasRequests = false;
+  wrap.innerHTML = '';
+  
+  for (const idea of myIdeas) {
+    const requests = await fetchWithAuth(`/proof/collaboration-requests/${idea.id}`);
+    
+    requests.filter(r => r.status === 'pending').forEach(r => {
+      hasRequests = true;
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `
+        <h3>Request for: ${idea.title}</h3>
+        <p style="color: #254E58;"><strong>From:</strong> ${r.requesterName} (${r.requesterEmail})</p>
+        <p style="color: #6b7280;"><strong>Message:</strong> ${r.message || 'No message'}</p>
+        <p class="small" style="color: #6b7280;">Received: ${formatDate(r.created_at)}</p>
+        <button class="success" onclick="respondToRequest(${r.id}, 'accepted')">✓ Accept</button>
+        <button class="danger" onclick="respondToRequest(${r.id}, 'rejected')">✗ Reject</button>
+      `;
+      wrap.appendChild(card);
+    });
+  }
+  
+  if (!hasRequests) {
+    wrap.innerHTML = '<p style="color: #254E58;">No pending requests.</p>';
+  }
+}
+
+async function respondToRequest(requestId, status) {
+  const responseMessage = prompt(`Enter response message (optional):`);
+  
+  const res = await fetch(`${API_URL}/proof/collaboration/${requestId}`, {
+    method: 'PUT',
+    headers: authHeaders(),
+    body: JSON.stringify({ status, responseMessage })
+  });
+  
+  const data = await res.json();
+  showAlert(data.message);
+  loadIncomingRequests();
+}
+
+document.getElementById('logout').addEventListener('click', () => {
+  localStorage.removeItem('token');
+});
+
+loadMyRequests();
+loadIncomingRequests();
+</script>
+</body>
+</html>
